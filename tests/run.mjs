@@ -673,5 +673,17 @@ test('entrée prévue : bouton ✕ pour la supprimer (fiche, disponibilités, fo
   assert.ok(/id="log-ep"[^]*?✕<\/button>/.test(uiHtml), 'bouton ✕ dans le formulaire du lot');
 });
 
+test('lot vacant : date de début demandée, jours et loyer + charges non perçus au prorata', () => {
+  const l = { id: 'l1', ref: 'A1', loyer: 500, charges: 50, statut: 'Vacant', vacantDepuis: '2026-11-16' };
+  const c = uiRun(['lotLoyerAt', 'lotMoisNext', 'prorataJours', 'epFr', 'vacOk', 'vacFin', 'vacJours', 'vacPerte'], { logements: [l], paiements: [] });
+  vm.runInContext('isoToday=function(){return "2026-12-10";};', c);
+  assert.equal(c.vacJours(l), 25);
+  const p = c.vacPerte(l); near(p.loyer, 250 + 500 * 10 / 31); near(p.charges, 25 + 50 * 10 / 31);
+  l.entreePrevue = '2026-12-01'; near(c.vacPerte(l).loyer, 250, 0.01, 'arrêt la veille de l\'entrée prévue');
+  assert.ok(/openVacDepuis\(logId,'Vacant'\)/.test(uiHtml), 'bascule vacant sans locataire → date demandée');
+  assert.ok(/_askVac/.test(uiHtml) && /id="vacd-date"/.test(uiHtml), 'fiche lot → date demandée');
+  assert.ok(/vacant_depuis/.test(src) && /Date de début de vacance manquante/.test(src), 'connecteur : date exigée');
+});
+
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed ? 1 : 0);
