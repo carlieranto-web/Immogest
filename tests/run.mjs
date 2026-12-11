@@ -685,5 +685,18 @@ test('lot vacant : date de début demandée, jours et loyer + charges non perçu
   assert.ok(/vacant_depuis/.test(src) && /Date de début de vacance manquante/.test(src), 'connecteur : date exigée');
 });
 
+test('Solde dû du locataire : mois en cours payé mais mois précédent incomplet → arriéré visible', () => {
+  const DB = uiDB(); DB.locataires[0].entree = '2026-09-01';
+  DB.paiements = [{ logId: 'l1', mois: '2026-09', montant: 550, du: 550 }, { logId: 'l1', mois: '2026-10', montant: 400, du: 550 }, { logId: 'l1', mois: '2026-11', montant: 550, du: 550 }];
+  const c = uiRun(['gLog', 'gLogLoc', 'paiDu', 'duMois', 'lotLoyerAt', 'lotMoisNext', 'lotLoyerDefMois', 'lotSetLoyer', 'prorataJours', 'locMoisListe', 'locSolde'], DB);
+  let s = c.locSolde(DB.locataires[0]);
+  near(s.arriere, 150); near(s.mois_en_cours, 0); near(s.total, 150); assert.equal(s.mois.length, 1); assert.equal(s.mois[0].mois, '2026-10');
+  DB.paiements[2].montant = 0; s = c.locSolde(DB.locataires[0]);
+  near(s.arriere, 150); near(s.mois_en_cours, 550); near(s.total, 700);
+  DB.paiements[1].montant = 550; DB.paiements[2].montant = 550; s = c.locSolde(DB.locataires[0]);
+  near(s.total, 0); assert.equal(s.mois.length, 0);
+  assert.equal(extract('locSolde'), extractUI('locSolde'), 'même calcul dans l\'appli et le connecteur');
+});
+
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed ? 1 : 0);
