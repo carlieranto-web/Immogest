@@ -698,5 +698,9 @@ test('Solde dû du locataire : mois en cours payé mais mois précédent incompl
   assert.equal(extract('locSolde'), extractUI('locSolde'), 'même calcul dans l\'appli et le connecteur');
 });
 
+test('Lots non payés : reste du mois + total dû tous mois confondus sur la même ligne', () => {
+  assert.ok(uiHtml.includes("reste du mois</div><strong style=\"font-size:.8rem;color:'+scol+';min-width:60px;text-align:right;\">'+fmtC(reste)") && uiHtml.includes("total dû '+eur2(_st.total)"), 'reste du mois et total dû affichés');
+});
+
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed ? 1 : 0);
