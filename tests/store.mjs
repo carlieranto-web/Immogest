@@ -716,6 +716,8 @@ await test('page logements : vacants et sorties enregistrées seulement (pas la 
 await test('page logements : date de libération affichée, et lien limité aux lots cochés', async () => {
   const s = await dispoStore(), tok = await sess(s), g = await (await call(s, tok, '/api/dispo')).json();
   assert.match(g.lots.find(x=>x.id==='o1').quand, /^Libération prévue le /);
+  const so = (await s.getData()).locataires[0].sortie; const q = await s.mcpCall('page_logements',{lot:'O1',liberable_plus_tot:true},'https://x');
+  assert.match(q.lots.find(x=>x.lot_id==='o1').disponibilite, /^Dès que possible, au plus tard le /); assert.equal((await s.getData()).locataires[0].sortie, so, 'la date de sortie ne change pas');
   const mk = async lots => (await call(s, tok, '/api/dispo', {method:'POST',body:JSON.stringify({lots})})).json();
   const a = await mk(['v1','r1','zzz']), b = await mk(['v1']), tous = await mk(['v1','o1','t2']);
   assert.equal(a.url, b.url, 'même sélection, même lien'); assert.notEqual(a.url, g.url); assert.equal(tous.url, g.url); assert.equal(tous.tous, true);
