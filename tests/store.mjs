@@ -694,5 +694,59 @@ await test('supprimer_locataire : outil d\'écriture déclaré (accord explicite
   const p = (await s.mcpCall('controle_donnees',{},'https://x')).points.find(x => /encore rattaché/.test(x.probleme));
   assert.ok(p); assert.match(p.probleme, /Anne Le Goff/); assert.match(p.correction, /libérer le lot/); assert.match(p.correction, /Occupé/);
 });
+// ── Page publique « Logements disponibles » (v178)
+const dispoStore = async () => { const s = store(); const J=(n)=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
+  await s.putData({scis:[],batiments:[{id:'b1',nom:'Lannion',adresse:'8 rue X, 22300 Lannion',_ts:1}],logements:[
+    {id:'v1',batId:'b1',ref:'SECRET-REF',type:'Studio',surface:20,loyer:370,charges:23,statut:'Vacant',meuble:'Oui',dpe:'E',_ts:1,annonce:{texte:'Joli <script>x</script> studio\nLoyer : 1 €\nCharges : 23 €\nContact : 06 11 22 33 44\n- Proche gare'}},
+    {id:'o1',batId:'b1',ref:'O1',type:'T2',loyer:501,statut:'Occupé',_ts:1},{id:'o2',batId:'b1',ref:'O2',type:'T2',loyer:502,statut:'Occupé',_ts:1},
+    {id:'t1',batId:'b1',ref:'T1',type:'T2',loyer:601,statut:'Travaux',_ts:1},{id:'t2',batId:'b1',ref:'T2x',type:'T2',loyer:602,statut:'Travaux',_ts:1,annonce:{texte:'Rénové'}},
+    {id:'r1',batId:'b1',ref:'R1',type:'T2',loyer:701,statut:'Vacant',entreePrevue:J(10),_ts:1},{id:'h1',batId:'b1',ref:'H1',type:'T2',loyer:801,statut:'Vacant',horsPage:'Oui',_ts:1}],
+    locataires:[{id:'a',logId:'o1',nom:'DUPONTEL',sortie:J(40),_ts:1},{id:'b',logId:'o2',nom:'MARTINEZ',fin:J(20),_ts:1}],paiements:[]});
+  return s; };
+await test('page logements : vacants et sorties enregistrées seulement (pas la fin de bail, ni réservés, retirés, travaux sans annonce)', async () => {
+  const s = await dispoStore(), r = await s.mcpCall('page_logements',{contact_nom:'Clémence',contact_tel:'06 00 00 00 00'},'https://x');
+  assert.deepEqual(r.lots.map(x=>x.lot_id).sort(), ['o1','t2','v1']);
+  const h = await (await s.fetch(new Request(r.lien))).text();
+  assert.match(h, /370 €/); assert.match(h, /501 €/); assert.match(h, /tel:0600000000/); assert.match(h, /Proche gare/);
+  assert.ok(!/DUPONTEL|MARTINEZ|SECRET-REF|06 11 22|<script>|23 €|502 €|601 €|701 €|801 €/.test(h), 'donnée à ne pas montrer');
+  assert.equal(h.split('8 rue X').length - 1, 2, 'adresse exacte des seuls lots libres');
+  await s.mcpCall('page_logements',{lot:'O1',afficher:false},'https://x');
+  assert.ok(!/501 €/.test(await (await s.fetch(new Request(r.lien))).text()));
+});
+await test('page logements : date de libération affichée, et lien limité aux lots cochés', async () => {
+  const s = await dispoStore(), tok = await sess(s), g = await (await call(s, tok, '/api/dispo')).json();
+  assert.match(g.lots.find(x=>x.id==='o1').quand, /^Libération prévue le /);
+  const so = (await s.getData()).locataires[0].sortie; const q = await s.mcpCall('page_logements',{lot:'O1',liberable_plus_tot:true},'https://x');
+  assert.match(q.lots.find(x=>x.lot_id==='o1').disponibilite, /^Disponible$/); assert.equal((await s.getData()).locataires[0].sortie, so, 'la date de sortie ne change pas');
+  const mk = async lots => (await call(s, tok, '/api/dispo', {method:'POST',body:JSON.stringify({lots})})).json();
+  const a = await mk(['v1','r1','zzz']), b = await mk(['v1']), tous = await mk(['v1','o1','t2']);
+  assert.equal(a.url, b.url, 'même sélection, même lien'); assert.notEqual(a.url, g.url); assert.equal(tous.url, g.url); assert.equal(tous.tous, true);
+  const h = await (await s.fetch(new Request('https://x' + a.url))).text();
+  assert.match(h, /370 €/); assert.ok(!/501 €|602 €|701 €/.test(h), 'lot non coché visible'); assert.ok(!h.includes(g.url), 'le lien complet ne doit pas fuiter');
+  assert.equal((await mk(['r1'])).ok, undefined);
+  const d = await s.getData(); d.logements.find(x=>x.id==='v1').statut='Occupé'; await s.putData(d);
+  assert.ok(!/370 €/.test(await (await s.fetch(new Request('https://x' + a.url))).text()), 'lot reloué encore visible');
+  await call(s, tok, '/api/dispo', {method:'POST',body:'{"nouveau":true}'});
+  assert.equal((await s.fetch(new Request('https://x' + a.url))).status, 404);
+});
+await test('supprimer_brouillon_bail : brouillon seulement, confirmation obligatoire, pas de résurrection', async () => {
+  const s = store(), base = {scis:[],batiments:[],logements:[],locataires:[],paiements:[],baux:[{id:'x1',status:'Brouillon',data:{ref:'1G'},_ts:5},{id:'x2',status:'Actif',data:{},_ts:5}]}; await s.putData(JSON.parse(JSON.stringify(base)));
+  await assert.rejects(s.mcpCall('supprimer_brouillon_bail',{bail_id:'x1'},'https://x'), /non confirmée/);
+  await assert.rejects(s.mcpCall('supprimer_brouillon_bail',{bail_id:'x2',confirmer:true},'https://x'), /brouillon/);
+  await s.mcpCall('supprimer_brouillon_bail',{bail_id:'x1',confirmer:true},'https://x');
+  assert.deepEqual(W.mergeDB(await s.getData(), base).baux.map(x=>x.id), ['x2']);
+});
+await test('page logements : lien secret obligatoire, remplaçable, et seules les photos des lots affichés sont servies', async () => {
+  const s = await dispoStore(), tok = await sess(s), u = (await (await call(s, tok, '/api/dispo')).json()).url;
+  const png = new Uint8Array([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,1,2,3]);
+  const up = async (log, cat) => (await (await call(s, tok, '/api/files/upload', {method:'POST',body:png,headers:{'Content-Type':'image/png','X-File-Name':'p.png','X-Cat':cat,'X-Log-Id':log}})).json()).file.id;
+  const st = async x => (await s.fetch(new Request('https://x' + x))).status;
+  assert.equal(await st(u + '/p/' + await up('v1','Photo')), 200);
+  assert.equal(await st(u + '/p/' + await up('o2','Photo')), 404); assert.equal(await st(u + '/p/' + await up('v1','Bail')), 404);
+  assert.equal(await st('/logements/' + 'A'.repeat(24)), 404); assert.equal(await st('/api/dispo'), 401);
+  const mg = await sess(s, 'manager'); assert.equal((await call(s, mg, '/api/dispo', {method:'POST',body:'{"nouveau":true}'})).status, 403);
+  const n = (await (await call(s, tok, '/api/dispo', {method:'POST',body:'{"nouveau":true}'})).json()).url;
+  assert.notEqual(n, u); assert.equal(await st(u), 404); assert.equal(await st(n), 200);
+});
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed?1:0);
