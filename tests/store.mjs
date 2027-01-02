@@ -759,6 +759,10 @@ await test('page logements : surface au sol mise en avant, surface habitable tou
   const r = await s.mcpCall('page_logements',{selection:['v1']},'https://x'), h = await (await s.fetch(new Request(r.lien_selection))).text();
   assert.match(h, /<h2>Studio meublé, 30 m² au sol<\/h2>/); assert.match(h, /30 m² au sol \(13 m² habitables\)/); assert.ok(!/Surface au sol :/.test(h));
 });
+await test('page logements : dossier allégé (identité et salaires, ni domicile, ni activité, ni avis d\'imposition)', async () => {
+  const s = await dispoStore(), r = await s.mcpCall('page_logements',{},'https://x'), h = await (await s.fetch(new Request(r.lien))).text();
+  assert.match(h, /Trois derniers bulletins de salaire/); assert.ok(!/<h4>Domicile|<h4>Activité|avis d.imposition|Contrat de travail/.test(h));
+});
 await test('supprimer_brouillon_bail : brouillon seulement, confirmation obligatoire, pas de résurrection', async () => {
   const s = store(), base = {scis:[],batiments:[],logements:[],locataires:[],paiements:[],baux:[{id:'x1',status:'Brouillon',data:{ref:'1G'},_ts:5},{id:'x2',status:'Actif',data:{},_ts:5}]}; await s.putData(JSON.parse(JSON.stringify(base)));
   await assert.rejects(s.mcpCall('supprimer_brouillon_bail',{bail_id:'x1'},'https://x'), /non confirmée/);
