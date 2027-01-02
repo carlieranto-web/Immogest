@@ -742,9 +742,10 @@ await test('page logements : charges et compteurs en clair, rien de deviné quan
   let [h, manque] = await page({});
   assert.match(h, /23 € par mois, détail à préciser/); assert.match(h, /393 € charges comprises/); assert.ok(!/Compteur individuel/.test(h)); assert.equal(manque, true);
   [h, manque] = await page({chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:23,autresMode:'aucune',autres:0}});
-  assert.match(h, /Électricité :<\/strong> Compteur individuel/); assert.match(h, /Eau :<\/strong> Provision de 23 € par mois, régularisée/); assert.ok(!/Autres charges/.test(h)); assert.equal(manque, false);
+  assert.match(h, /Électricité :<\/strong> Compteur individuel/); assert.match(h, /Eau :<\/strong> Provision de 23 € par mois, régularisée chaque année selon votre consommation/); assert.ok(!/Autres charges/.test(h)); assert.equal(manque, false);
   [h, manque] = await page({chargesDetail:{elecMode:'incluse',elec:0,eauMode:'incluse',eau:0,autresMode:'forfait',autres:23}});
-  assert.match(h, /Autres charges :<\/strong> Forfait de 23 € par mois, sans régularisation/); assert.equal(manque, false);
+  assert.match(h, /Charges :<\/strong> Forfait de 23 € par mois, sans régularisation/); assert.equal(manque, false);
+  await s.mcpCall('modifier_lot',{lot:'v1',batiment:'b1',electricite:'incluse',eau:'incluse',mode_charges:'forfait'},'https://x'); { const l = (await s.getData()).logements.find(x=>x.id==='v1'); assert.equal(l.chargesDetail.autresMode, 'forfait', 'forfait global'); assert.equal(l.chargesDetail.autres, 23); }
   [h, manque] = await page({charges:0,chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:0,autresMode:'aucune',autres:0}});
   assert.match(h, /Provision, montant à préciser/); assert.ok(!/sans charges/.test(h)); assert.equal(manque, true);
 });
