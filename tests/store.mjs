@@ -740,14 +740,19 @@ await test('page logements : charges et compteurs en clair, rien de deviné quan
   const page = async x => { Object.assign(v, x); await s.putData(d); const r = await s.mcpCall('page_logements',{},'https://x'), sel = await s.mcpCall('page_logements',{selection:['v1']},'https://x');
     return [await (await s.fetch(new Request(sel.lien_selection))).text(), r.lots.find(y=>y.lot_id==='v1').a_completer.some(z=>/charges/.test(z))]; };
   let [h, manque] = await page({});
-  assert.match(h, /23 € par mois, détail à préciser/); assert.match(h, /393 € charges comprises/); assert.ok(!/Compteur individuel/.test(h)); assert.equal(manque, true);
+  assert.match(h, /Charges :<\/strong> 23 € par mois</); assert.match(h, /393 € charges comprises/); assert.ok(!/Compteur individuel/.test(h)); assert.equal(manque, true);
   [h, manque] = await page({chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:23,autresMode:'aucune',autres:0}});
   assert.match(h, /Électricité :<\/strong> Compteur individuel/); assert.match(h, /Eau :<\/strong> Provision de 23 € par mois, régularisée chaque année selon votre consommation/); assert.ok(!/Autres charges/.test(h)); assert.equal(manque, false);
   [h, manque] = await page({chargesDetail:{elecMode:'incluse',elec:0,eauMode:'incluse',eau:0,autresMode:'forfait',autres:23}});
   assert.match(h, /Charges :<\/strong> Forfait de 23 € par mois, sans régularisation/); assert.equal(manque, false);
   await s.mcpCall('modifier_lot',{lot:'v1',batiment:'b1',electricite:'incluse',eau:'incluse',mode_charges:'forfait'},'https://x'); { const l = (await s.getData()).logements.find(x=>x.id==='v1'); assert.equal(l.chargesDetail.autresMode, 'forfait', 'forfait global'); assert.equal(l.chargesDetail.autres, 23); }
   [h, manque] = await page({charges:0,chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:0,autresMode:'aucune',autres:0}});
-  assert.match(h, /Provision, montant à préciser/); assert.ok(!/sans charges/.test(h)); assert.equal(manque, true);
+  assert.match(h, /Eau :<\/strong> Provision, régularisée/); assert.ok(!/à préciser|à venir/.test(h)); assert.ok(!/sans charges/.test(h)); assert.equal(manque, true);
+});
+await test('page logements : info manquante (DPE, charges) omise, jamais signalée au candidat', async () => {
+  const s = await dispoStore(), d = await s.getData(), v = d.logements.find(x=>x.id==='v1'); v.dpe = ''; v.charges = 0; await s.putData(d);
+  const r = await s.mcpCall('page_logements',{selection:['v1']},'https://x'), h = await (await s.fetch(new Request(r.lien_selection))).text();
+  assert.ok(!/DPE|à venir|à préciser|Charges et compteurs/.test(h)); assert.ok(r.lots.find(x=>x.lot_id==='v1').a_completer.includes('classe DPE'), 'le propriétaire reste averti');
 });
 await test('supprimer_brouillon_bail : brouillon seulement, confirmation obligatoire, pas de résurrection', async () => {
   const s = store(), base = {scis:[],batiments:[],logements:[],locataires:[],paiements:[],baux:[{id:'x1',status:'Brouillon',data:{ref:'1G'},_ts:5},{id:'x2',status:'Actif',data:{},_ts:5}]}; await s.putData(JSON.parse(JSON.stringify(base)));
