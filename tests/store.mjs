@@ -729,6 +729,12 @@ await test('page logements : date de libération affichée, et lien limité aux 
   await call(s, tok, '/api/dispo', {method:'POST',body:'{"nouveau":true}'});
   assert.equal((await s.fetch(new Request('https://x' + a.url))).status, 404);
 });
+await test('page logements : lot en travaux proposé avec sa date prévisionnelle, pas avec une date dépassée', async () => {
+  const s = await dispoStore(), d = await s.getData(), t1 = d.logements.find(x=>x.id==='t1'), voir = async () => (await s.mcpCall('page_logements',{},'https://x')).lots.find(x=>x.lot_id==='t1');
+  t1.dispoDate = '2020-01-01'; await s.putData(d); assert.equal(await voir(), undefined);
+  t1.dispoDate = new Date(Date.now()+60*864e5).toISOString().slice(0,10); await s.putData(d); assert.match((await voir()).disponibilite, /^Vers le .+, fin de travaux$/);
+  t1.statut = 'Vacant'; await s.putData(d); assert.match((await voir()).disponibilite, /^À partir du /);
+});
 await test('supprimer_brouillon_bail : brouillon seulement, confirmation obligatoire, pas de résurrection', async () => {
   const s = store(), base = {scis:[],batiments:[],logements:[],locataires:[],paiements:[],baux:[{id:'x1',status:'Brouillon',data:{ref:'1G'},_ts:5},{id:'x2',status:'Actif',data:{},_ts:5}]}; await s.putData(JSON.parse(JSON.stringify(base)));
   await assert.rejects(s.mcpCall('supprimer_brouillon_bail',{bail_id:'x1'},'https://x'), /non confirmée/);
