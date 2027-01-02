@@ -782,5 +782,18 @@ await test('page logements : lien secret obligatoire, remplaçable, et seules le
   const n = (await (await call(s, tok, '/api/dispo', {method:'POST',body:'{"nouveau":true}'})).json()).url;
   assert.notEqual(n, u); assert.equal(await st(u), 404); assert.equal(await st(n), 200);
 });
+// ── v183 : verrouillage réel (session courte, refusée après déconnexion)
+await test('sessions : propriétaire inactif 24 h refusé et nettoyé (même ancien jeton de 90 jours), accès banquier conservé', async () => {
+  const s = store(), D = 86400000, st = async t => (await call(s, t, '/api/data')).status;
+  const a = await sess(s), old = await sess(s), v = await sess(s, 'viewer', { shareId: 'sh1', hardExp: Date.now() + 30 * D });
+  await s.storage.put('share:sh1', { id: 'sh1' });
+  const k = [...(await s.storage.list({ prefix: 'sess:' })).entries()];
+  for (const [key, r] of k) if (r.role === 'viewer') { assert.ok(r.exp > Date.now() + 20 * D); await s.storage.put(key, { ...r, seen: Date.now() - 2 * D }); }
+  assert.equal(await st(a), 200); assert.equal(await st(v), 200);
+  for (const [key, r] of k) if (r.role === 'owner') await s.storage.put(key, { ...r, seen: Date.now() - 2 * D, exp: Date.now() + 88 * D });
+  assert.equal(await st(old), 401); const n = await sess(s);
+  assert.equal([...(await s.storage.list({ prefix: 'sess:' })).keys()].length, 2, 'sessions mortes supprimées'); assert.equal(await st(n), 200);
+  await call(s, n, '/api/logout', { method: 'POST', body: '{}' }); assert.equal(await st(n), 401);
+});
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed?1:0);

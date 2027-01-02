@@ -702,5 +702,18 @@ test('Lots non payés : reste du mois + total dû tous mois confondus sur la mê
   assert.ok(uiHtml.includes("reste du mois</div><strong style=\"font-size:.8rem;color:'+scol+';min-width:60px;text-align:right;\">'+fmtC(reste)") && uiHtml.includes("total dû '+eur2(_st.total)"), 'reste du mois et total dû affichés');
 });
 
+test('verrouillage : le jeton serveur n\'est jamais gardé sur l\'appareil, ni rechargé derrière l\'écran de verrouillage', () => {
+  const mk = (ls, ss) => { const S = o => ({ o, getItem: k => o[k] ?? null, setItem: (k, v) => { o[k] = String(v); }, removeItem: k => { delete o[k]; } }); const out = [];
+    const c = vm.createContext({ localStorage: S(ls), sessionStorage: S(ss), setTimeout: f => f(), uid: () => 'u', api: (p, o) => { out.push(p + ':' + o.token); return Promise.resolve({}); } });
+    vm.runInContext("var _VIEWMODE=false,AUTHK='immogest_auth_v1',SESSK='ig_sess',GRACE_MS=180000;var API={token:null,role:null,device:null,faceId:null,pinHash:{}};" + ['sessTok', 'loadAuth', 'saveAuth'].map(extractUI).join('\n') + ';this.API=API;this.load=loadAuth;this.save=saveAuth;', c); return { c, out }; };
+  const A = o => JSON.stringify(Object.assign({ role: 'owner', device: 'd' }, o)), G = ms => JSON.stringify({ role: 'owner', ts: Date.now() - ms });
+  let ls = { immogest_auth_v1: A({ token: 'VIEUX' }) }, t = mk(ls, {}); t.c.load();
+  assert.equal(t.c.API.token, null); assert.ok(!ls.immogest_auth_v1.includes('VIEUX')); assert.deepEqual(t.out, ['/api/logout:VIEUX']);
+  let ss = {}; ls = {}; t = mk(ls, ss); t.c.API.token = 'JETON'; t.c.API.role = 'owner'; t.c.save(); assert.ok(!JSON.stringify(ls).includes('JETON'));
+  ss = { ig_sess: 'J', ig_grace: G(60000) }; t = mk({ immogest_auth_v1: A() }, ss); t.c.load(); assert.equal(t.c.API.token, 'J', 'rechargement rapide : reste ouvert');
+  ss = { ig_sess: 'J', ig_grace: G(600000) }; t = mk({ immogest_auth_v1: A() }, ss); t.c.load(); assert.equal(t.c.API.token, null); assert.ok(!ss.ig_sess); assert.deepEqual(t.out, ['/api/logout:J']);
+  assert.match(extractUI('lockApp'), /dropSession\(\)/);
+});
+
 console.log(`\n${passed} réussi(s), ${failed} échec(s)`);
 process.exit(failed ? 1 : 0);
