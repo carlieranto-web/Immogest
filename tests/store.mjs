@@ -697,7 +697,7 @@ await test('supprimer_locataire : outil d\'écriture déclaré (accord explicite
 // ── Page publique « Logements disponibles » (v178)
 const dispoStore = async () => { const s = store(); const J=(n)=>new Date(Date.now()+n*864e5).toISOString().slice(0,10);
   await s.putData({scis:[],batiments:[{id:'b1',nom:'Lannion',adresse:'8 rue X, 22300 Lannion',_ts:1}],logements:[
-    {id:'v1',batId:'b1',ref:'SECRET-REF',type:'Studio',surface:20,loyer:370,charges:23,statut:'Vacant',meuble:'Oui',dpe:'E',_ts:1,annonce:{texte:'Joli <script>x</script> studio\nLoyer : 1 €\nCharges : 23 €\nContact : 06 11 22 33 44\n- Proche gare'}},
+    {id:'v1',batId:'b1',ref:'SECRET-REF',type:'Studio',surface:20,loyer:370,charges:23,statut:'Vacant',meuble:'Oui',dpe:'E',_ts:1,annonce:{texte:'Joli <script>x</script> studio\nLoyer : 1 €\nCharges : 24 €\nContact : 06 11 22 33 44\n- Proche gare'}},
     {id:'o1',batId:'b1',ref:'O1',type:'T2',loyer:501,statut:'Occupé',_ts:1},{id:'o2',batId:'b1',ref:'O2',type:'T2',loyer:502,statut:'Occupé',_ts:1},
     {id:'t1',batId:'b1',ref:'T1',type:'T2',loyer:601,statut:'Travaux',_ts:1},{id:'t2',batId:'b1',ref:'T2x',type:'T2',loyer:602,statut:'Travaux',_ts:1,annonce:{texte:'Rénové'}},
     {id:'r1',batId:'b1',ref:'R1',type:'T2',loyer:701,statut:'Vacant',entreePrevue:J(10),_ts:1},{id:'h1',batId:'b1',ref:'H1',type:'T2',loyer:801,statut:'Vacant',horsPage:'Oui',_ts:1}],
@@ -708,7 +708,7 @@ await test('page logements : vacants et sorties enregistrées seulement (pas la 
   assert.deepEqual(r.lots.map(x=>x.lot_id).sort(), ['o1','t2','v1']);
   const h = await (await s.fetch(new Request(r.lien))).text();
   assert.match(h, /370 €/); assert.match(h, /501 €/); assert.match(h, /tel:0600000000/); assert.match(h, /Proche gare/);
-  assert.ok(!/DUPONTEL|MARTINEZ|SECRET-REF|06 11 22|<script>|23 €|502 €|601 €|701 €|801 €/.test(h), 'donnée à ne pas montrer');
+  assert.ok(!/DUPONTEL|MARTINEZ|SECRET-REF|06 11 22|<script>|24 €|502 €|601 €|701 €|801 €/.test(h), 'donnée à ne pas montrer');
   assert.equal(h.split('8 rue X').length - 1, 2, 'adresse exacte des seuls lots libres');
   await s.mcpCall('page_logements',{lot:'O1',afficher:false},'https://x');
   assert.ok(!/501 €/.test(await (await s.fetch(new Request(r.lien))).text()));
@@ -734,6 +734,20 @@ await test('page logements : lot en travaux proposé avec sa date prévisionnell
   t1.dispoDate = '2020-01-01'; await s.putData(d); assert.equal(await voir(), undefined);
   t1.dispoDate = new Date(Date.now()+60*864e5).toISOString().slice(0,10); await s.putData(d); assert.match((await voir()).disponibilite, /^Vers le .+, fin de travaux$/);
   t1.statut = 'Vacant'; await s.putData(d); assert.match((await voir()).disponibilite, /^À partir du /);
+});
+await test('page logements : charges et compteurs en clair, rien de deviné quand la fiche est incomplète', async () => {
+  const s = await dispoStore(), d = await s.getData(), v = d.logements.find(x=>x.id==='v1');
+  const page = async x => { Object.assign(v, x); await s.putData(d); const r = await s.mcpCall('page_logements',{},'https://x'), sel = await s.mcpCall('page_logements',{selection:['v1']},'https://x');
+    return [await (await s.fetch(new Request(sel.lien_selection))).text(), r.lots.find(y=>y.lot_id==='v1').a_completer.some(z=>/charges/.test(z))]; };
+  let [h, manque] = await page({});
+  assert.match(h, /23 € par mois, détail à préciser/); assert.match(h, /393 € charges comprises/); assert.ok(!/Compteur individuel/.test(h)); assert.equal(manque, true);
+  [h, manque] = await page({chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:23,autresMode:'aucune',autres:0}});
+  assert.match(h, /Électricité :<\/strong> Compteur individuel/); assert.match(h, /Eau :<\/strong> Provision de 23 € par mois, régularisée chaque année selon votre consommation/); assert.ok(!/Autres charges/.test(h)); assert.equal(manque, false);
+  [h, manque] = await page({chargesDetail:{elecMode:'incluse',elec:0,eauMode:'incluse',eau:0,autresMode:'forfait',autres:23}});
+  assert.match(h, /Charges :<\/strong> Forfait de 23 € par mois, sans régularisation/); assert.equal(manque, false);
+  await s.mcpCall('modifier_lot',{lot:'v1',batiment:'b1',electricite:'incluse',eau:'incluse',mode_charges:'forfait'},'https://x'); { const l = (await s.getData()).logements.find(x=>x.id==='v1'); assert.equal(l.chargesDetail.autresMode, 'forfait', 'forfait global'); assert.equal(l.chargesDetail.autres, 23); }
+  [h, manque] = await page({charges:0,chargesDetail:{elecMode:'individuel',elec:0,eauMode:'provision',eau:0,autresMode:'aucune',autres:0}});
+  assert.match(h, /Provision, montant à préciser/); assert.ok(!/sans charges/.test(h)); assert.equal(manque, true);
 });
 await test('supprimer_brouillon_bail : brouillon seulement, confirmation obligatoire, pas de résurrection', async () => {
   const s = store(), base = {scis:[],batiments:[],logements:[],locataires:[],paiements:[],baux:[{id:'x1',status:'Brouillon',data:{ref:'1G'},_ts:5},{id:'x2',status:'Actif',data:{},_ts:5}]}; await s.putData(JSON.parse(JSON.stringify(base)));
